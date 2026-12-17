@@ -1,0 +1,178 @@
+name: Siri Loon · 同步与发布审核
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: siri-loon-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'zmc0218/siri-llm' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: 同步上游并提交 Loon 候选版
+        shell: python3 {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import hashlib, json, os, re, subprocess, tempfile
+          from pathlib import Path
+
+          repo = 'zmc0218/siri-llm'
+          origin = f'https://github.com/{repo}.git'
+          upstream = 'https://github.com/SirilLM/siri-llm.git'
+          release = 'loon-release'
+          plugin = 'Siri.LLM.lpx'
+          icon = 'icons/siri-llm.png'
+          files = [f'dist/SiriLLM.{k}.js' for k in ('request', 'account', 'image', 'web')]
+          paths = [plugin, icon, 'LICENSE', *files]
+
+          def log(message):
+              print(message, flush=True)
+              with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a', encoding='utf-8') as out:
+                  print(message + '\n', file=out)
+
+          def git(*args, data=None):
+              return subprocess.check_output(['git', *args], input=data).decode().strip()
+
+          def blob(ref, path):
+              return subprocess.check_output(['git', 'cat-file', 'blob', f'{ref}:{path}'])
+
+          def api(query, payload=None):
+              cmd = ['gh', 'api', f'repos/{repo}/pulls{query}']
+              if payload is not None:
+                  cmd += ['--method', 'POST', '--input', '-']
+              return json.loads(subprocess.check_output(cmd, input=json.dumps(payload).encode() if payload else None))
+
+          def push(commit, branch):
+              if branch != 'main' and not re.fullmatch(r'loon-candidate-[0-9a-f]{40}', branch):
+                  raise SystemExit('Refusing to push a release or unknown branch')
+              git('-c', 'credential.helper=!gh auth git-credential', 'push', origin, f'{commit}:refs/heads/{branch}')
+
+          # Keep all downloaded repository files as Git objects. Never run upstream builds or scripts.
+          os.chdir(tempfile.mkdtemp(dir=os.environ['RUNNER_TEMP']))
+          git('init', '--bare', '-q')
+          git('config', 'user.name', 'github-actions[bot]')
+          git('config', 'user.email', '41898282+github-actions[bot]@users.noreply.github.com')
+          git('fetch', '-q', '--no-tags', origin, 'refs/heads/main:refs/local/main')
+          git('fetch', '-q', '--no-tags', upstream, 'refs/heads/main:refs/local/upstream')
+          main = git('rev-parse', 'refs/local/main')
+          up = git('rev-parse', 'refs/local/upstream')
+
+          # The upstream main tree already has a live, unpinned plugin. Never use it to seed release.
+          release_ref = 'refs/heads/' + release
+          if git('ls-remote', '--heads', origin, release_ref):
+              git('fetch', '-q', '--no-tags', origin, release_ref + ':refs/local/release')
+              base = git('rev-parse', 'refs/local/release')
+          else:
+              if os.environ['GITHUB_EVENT_NAME'] != 'workflow_dispatch':
+                  raise SystemExit('Run once manually to initialize loon-release.')
+              notice = '# Siri 大模型 · Loon 发布分支\n\n仅发布经人工审核合并的 Siri.LLM.lpx。源码和自动更新工作流位于 main 分支。\n'
+              readme = git('hash-object', '-w', '--stdin', data=notice.encode())
+              tree = git('mktree', data=f'100644 blob {readme}\tREADME.md\n'.encode())
+              base = git('commit-tree', tree, '-m', 'Initialize review-only Loon release branch')
+              git('-c', 'credential.helper=!gh auth git-credential', 'push', origin, f'{base}:{release_ref}')
+              log('已初始化独立发布分支，仅包含 README，首份插件等待人工合并。')
+
+          common = git('merge-base', main, up)
+          if common != up:
+              if git('diff', '--name-only', common, up, '--', '.github'):
+                  raise SystemExit('Upstream changed .github. Review the automation changes manually.')
+              tree = git('merge-tree', '--write-tree', main, up)
+              if git('diff', '--name-only', main, tree, '--', '.github'):
+                  raise SystemExit('Refusing to change .github during sync')
+              merged = git('commit-tree', tree, '-p', main, '-p', up, '-m', f'Sync SirilLM/siri-llm at {up[:12]}')
+              push(merged, 'main')
+              main = merged
+              log(f'已同步上游 {up[:12]} 到 main，合并提交为 {merged[:12]}。')
+          else:
+              log(f'main 已包含上游 {up[:12]}。')
+
+          # Use the fork after synchronization so local main changes to built files are included.
+          sha = git('log', '-1', '--format=%H', main, '--', *paths)
+          if not re.fullmatch('[0-9a-f]{40}', sha) or git('diff', '--name-only', sha, main, '--', *paths):
+              raise SystemExit('Could not identify a stable Loon source revision')
+          branch = 'loon-candidate-' + sha
+          review = f'https://github.com/{repo}/tree/{sha}'
+          raw = f'https://raw.githubusercontent.com/{repo}/{sha}'
+          log(f'[本次 Loon 脚本来源 {sha[:12]}]({review})')
+          pending = api(f'?base={release}&state=open&per_page=100')
+          for pr in pending:
+              if pr['head']['label'].startswith('zmc0218:loon-candidate-'):
+                  log('已有候选版等待审核，本轮不修改该 PR。' + pr['html_url'])
+                  raise SystemExit(0)
+
+          text = blob(sha, paths[0]).decode('utf-8').replace('\r\n', '\n')
+          license_text = blob(sha, paths[2]).decode('utf-8').strip()
+          if not blob(sha, icon).startswith(b'\x89PNG'):
+              raise SystemExit('Invalid icon')
+          if len(re.findall(r'(?i)script-path\s*=', text)) != 4 or re.search(r'(?im)^#!source\s*=', text):
+              raise SystemExit('Review the new plugin format before publishing')
+          hashes = []
+          for path in files:
+              name = path.rsplit('/', 1)[1]
+              # Accept the upstream template, locally built URLs and relative script file names.
+              prefix = r'(?:https://raw\.githubusercontent\.com/(?:SirilLM|zmc0218)/siri-llm/(?:main|[0-9a-f]{40})/dist/)?'
+              pattern = r'(?<=script-path=)' + prefix + re.escape(name) + r'(?=,|\s|$)'
+              text, count = re.subn(pattern, raw + '/' + path, text)
+              if count != 1:
+                  raise SystemExit(f'Check the new hook for {name}')
+              data = blob(sha, path)
+              if not data or subprocess.run(['node', '--check', '-'], input=data, capture_output=True).returncode:
+                  raise SystemExit(f'JavaScript syntax check failed for {name}')
+              hashes.append(f'- [{name}](https://github.com/{repo}/blob/{sha}/{path}) · SHA-256 ' + hashlib.sha256(data).hexdigest())
+          text = re.sub(r'(?m)^#!homepage=.*$', f'#!homepage=https://github.com/{repo}/tree/{sha}', text)
+          text = re.sub(r'(?m)^#!icon=.*$', f'#!icon={raw}/{icon}', text)
+          if '#!icon=' not in text:
+              text = text.replace('#!date=', f'#!icon={raw}/{icon}\n#!date=', 1)
+          pinned = re.findall(r'script-path=([^,\s]+)', text)
+          if sorted(pinned) != sorted(f'{raw}/{path}' for path in files) or f'#!icon={raw}/{icon}' not in text:
+              raise SystemExit('Expected four pinned script URLs and a pinned icon')
+          if 'SirilLM/siri-llm' in text or re.search(r'(?im)^\w+Key\s*=\s*input,"[^"]+', text):
+              raise SystemExit('Check repository URLs and key defaults')
+          text = text.rstrip() + '\n\n' + '\n'.join(('# ' + line).rstrip() for line in license_text.splitlines()) + '\n'
+          old_text = blob(base, plugin).decode() if git('ls-tree', base, '--', plugin) else ''
+          if old_text == text:
+              log('发布版内容相同，无需新建 PR。')
+              raise SystemExit(0)
+          previous = api(f'?base={release}&head=zmc0218:{branch}&state=all')
+          if previous:
+              log('此版本已有审核记录，不重复提交。' + previous[0]['html_url'])
+              raise SystemExit(0)
+
+          git('read-tree', base)
+          oid = git('hash-object', '-w', '--stdin', data=text.encode())
+          git('update-index', '--add', '--cacheinfo', '100644', oid, plugin)
+          tree = git('write-tree')
+          if git('diff', '--name-only', base, tree) != plugin:
+              raise SystemExit('Unexpected release diff')
+          title = f'Loon · 更新 Siri 大模型至 {sha[:12]}'
+          ref = 'refs/heads/' + branch
+          if git('ls-remote', '--heads', origin, ref):
+              git('fetch', '-q', '--no-tags', origin, ref)
+              if git('rev-parse', 'FETCH_HEAD^{tree}') != tree or git('rev-parse', 'FETCH_HEAD^') != base:
+                  raise SystemExit('Existing candidate changed. Inspect it before retrying.')
+          else:
+              commit = git('commit-tree', tree, '-p', base, '-m', title)
+              push(commit, branch)
+
+          old_sha = re.search(r'raw\.githubusercontent\.com/zmc0218/siri-llm/([a-f0-9]{40})/', old_text)
+          changes = f'https://github.com/{repo}/compare/{old_sha[1]}...{sha}' if old_sha else review
+          body = '\n'.join([
+              '本 PR 只更新根目录的 Siri.LLM.lpx。合并到 loon-release 即发布，关闭则跳过此版本。', '',
+              f'[检查源文件和变更]({changes}) · [固定提交]({review})', '',
+              '请检查域名、密钥处理和四个脚本的内容。语法检查通过，尚未在手机验证。', '', *hashes, '',
+              '首次合并后，请将 Loon 订阅地址换为下方链接。后续合并后刷新同一订阅即可。',
+              f'https://raw.githubusercontent.com/{repo}/{release}/{plugin}'
+          ])
+          pr = api('', {'head': branch, 'base': release, 'title': title, 'body': body})
+          log('已创建待审核的 PR。' + pr['html_url'])
