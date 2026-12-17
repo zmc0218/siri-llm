@@ -3,7 +3,7 @@ import { BLANK_REFINEMENTS, composeSystem, splitCompose } from "./compose.mjs";
 import { resolveConfig } from "./config.mjs";
 import { FEATURE_NAMES, identifyFeature, isEnabled } from "./features.mjs";
 import { headerOf } from "./headers.mjs";
-import { IMAGE_TOOL, generateImage, publishImage } from "./image.mjs";
+import { IMAGE_TOOL, canEditImages, generateImage, publishImage, sourceImages } from "./image.mjs";
 import { callModel, imageRejected, toolsRejected } from "./llm.mjs";
 import { complete, log, setLogLevel } from "./log.mjs";
 import { notify } from "./notify.mjs";
@@ -65,7 +65,7 @@ function readRequest(raw, headers) {
 }
 
 /**
- * 请求模型。模型或中转不支持工具调用时，去掉工具再试一次（这时只能聊天，不能画图、不能联网搜索）。
+ * 请求模型。上游不接受工具时一级一级去掉再试：画图和联网都带着的话，先只去掉联网工具（画图照旧），还不行再全去掉（这时只能聊天，不能画图、不能联网搜索）。
  * @param {object} cfg resolveConfig 的成功结果（有 serverTools 的话一并带上）
  * @param {object[]} input 内部消息
  * @param {object[]|undefined} tools 可以让模型调用的工具
@@ -73,20 +73,25 @@ function readRequest(raw, headers) {
  * @returns {Promise<{text:string,toolCalls:object[],annotations?:object[]}>} 模型的回答
  */
 async function askModel(cfg, input, tools, left) {
-	try {
-		return await callModel(cfg, input, { tools, serverTools: cfg.serverTools, timeout: left() });
-	} catch (error) {
-		if (!(tools || cfg.serverTools) || !toolsRejected(error) || left() < MIN_SECONDS) throw error;
-		log.warn("模型或中转不支持工具调用，改用普通对话（不能画图，也不能联网搜索）");
-		return callModel(cfg, input, { timeout: left() });
+	const { serverTools } = cfg;
+	const steps = [{ tools, serverTools }];
+	if (tools && serverTools) steps.push({ tools });
+	if (tools || serverTools) steps.push({});
+	for (const [index, step] of steps.entries()) {
+		try {
+			return await callModel(cfg, input, { ...step, timeout: left() });
+		} catch (error) {
+			if (index === steps.length - 1 || !toolsRejected(error) || left() < MIN_SECONDS) throw error;
+			log.warn(steps[index + 1].tools ? "上游不接受联网搜索工具，这次不联网（画图照常）" : "模型或中转不支持工具调用，改用普通对话（不能画图，也不能联网搜索）");
+		}
 	}
 }
 
 /**
- * 模型决定要画图后：请求画图接口，把图片存到本地，拿到给 Siri 的图片地址。
+ * 模型决定要画图或改图后：请求画图接口，把图片存到本地，拿到给 Siri 的图片地址。
  * @param {object} cfg resolveConfig 的成功结果
- * @param {object[]} messages 内部消息（取不到画图描述时用用户说的话）
- * @param {{arguments:{prompt?:string,caption?:string}}} call 模型的工具调用
+ * @param {object[]} messages 内部消息（取不到画图描述时用用户说的话；改图时从里取出参考照片）
+ * @param {{arguments:{prompt?:string,caption?:string,use_input_images?:boolean}}} call 模型的工具调用
  * @param {string} replyText 模型同时说的话（可能为空）
  * @param {() => number} left 还剩多少秒
  * @returns {Promise<object>} 本次结果
@@ -97,8 +102,12 @@ async function drawImage(cfg, messages, call, replyText, left) {
 	const fail = reason => ({ ok: false, kind: "image", text: lines("画图失败", `绘图：${cfg.image.label} · ${cfg.image.model}`, `原因：${reason}`), error: reason });
 	if (!prompt) return fail("模型没有给出画图的描述。");
 	if (left() < MIN_SECONDS) return fail(`等待时间不够了，请在${PARAMS}里把 Timeout 调大一些。`);
+	const hasLatestPhoto = Boolean(messages.at(-1)?.parts.some(part => part.type === "image"));
+	const useInput = call.arguments?.use_input_images === true || (call.arguments?.use_input_images !== false && hasLatestPhoto && canEditImages(cfg.image));
+	const images = useInput ? sourceImages(messages) : [];
+	if (images.length) log.info(`改图：附带原图 ${images.length} 张`);
 	try {
-		const bytes = await generateImage(cfg.image, prompt, { timeout: left(), policy: cfg.policy });
+		const bytes = await generateImage(cfg.image, prompt, { timeout: left(), policy: cfg.policy, images });
 		return { ok: true, kind: "image", text: caption, image: { ...publishImage(bytes), prompt } };
 	} catch (error) {
 		return fail(reasonOf(error));

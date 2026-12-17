@@ -121,6 +121,27 @@ test("画图（打包后）：请求脚本生成图片并存本地，图片脚�
 	assert.deepEqual([...served.response.body], [...png]);
 });
 
+test("改图（打包后）：Siri 附带照片改图，请求脚本将原图传给 Gemini 原生接口并把结果存本地", async t => {
+	const edited = fakePng(512, 512, 1200);
+	const up = await startFakeProvider({
+		chat: () => ({ body: toolCall({ prompt: "make it oil painting", caption: "已转为油画风格", use_input_images: true }) }),
+		other: () => ({ body: { candidates: [{ content: { role: "model", parts: [{ inlineData: { mimeType: "image/png", data: bytesToBase64(edited) } }] }, finishReason: "STOP" }] } }),
+	});
+	t.after(() => up.close());
+	const surge = createSurge();
+	surge.route = url => url.replace("https://generativelanguage.googleapis.com", up.url);
+	const argument = argString({ Provider: "relay", RelayURL: `${up.url}/v1`, RelayModel: "chat", RelayKey: "k", ImageProvider: "gemini", GeminiKey: "AIza-bundle" });
+	const body = siriBody([{ type: "image_url", image_url: { url: "data:image/jpeg;base64,QUJDRA==" } }, { type: "text", text: "把这张图改成油画风格" }]);
+	const out = await runBundle("SiriLLM.request.js", { surge, body, argument });
+	const frames = parseFrames(out.response.body);
+	assert.equal(joinDeltas(frames).json.content, "已转为油画风格");
+	const draw = up.requests.find(r => r.url.includes(":generateContent"));
+	assert.deepEqual(draw.body.contents[0].parts, [{ inlineData: { mimeType: "image/jpeg", data: "QUJDRA==" } }, { text: "make it oil painting" }]);
+	const url = frames.find(f => f.event.endsWith("images[].added")).data["session.response.choices[].items[].image_generator_call.images[].added"].image.url;
+	const served = await runBundle("SiriLLM.image.js", { surge, url, argument: argString({ LogLevel: "WARN" }) });
+	assert.deepEqual([...served.response.body], [...edited]);
+});
+
 test("画图（打包后）：超过 3 MB 的大图分块存下（每块不超过 4MB），图片脚本再原样取回", async t => {
 	const png = fakePng(4000, 3000, 7_000_000);
 	for (let i = 33; i < png.length; i++) png[i] = (i * 31 + 7) & 255;

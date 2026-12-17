@@ -19,12 +19,12 @@ export class UpstreamError extends Error {
 }
 
 /**
- * 判断这个错误是不是「模型 / 中转不支持工具调用」。是的话可以去掉工具再试一次。
+ * 判断这个错误是不是「模型 / 中转不支持工具调用」。是的话可以去掉工具再试一次（Claude 的管理员关了联网搜索时，400 里只说 web search is not enabled，也算）。
  * 正则里的「工具」用 Unicode 转义写，保证打包后的脚本全是 ASCII。
  * @param {unknown} error 捕获到的错误
  * @returns {boolean} 是否应该改用不带工具的请求重试
  */
-export const toolsRejected = error => error instanceof UpstreamError && [400, 404, 422].includes(error.status) && /tool|function|\u5de5\u5177/i.test(error.message);
+export const toolsRejected = error => error instanceof UpstreamError && [400, 404, 422].includes(error.status) && /tool|function|web.?search|\u5de5\u5177/i.test(error.message);
 
 /**
  * \u5224\u65ad\u8fd9\u4e2a\u9519\u8bef\u662f\u4e0d\u662f\u300c\u6a21\u578b\u4e0d\u63a5\u53d7\u56fe\u7247\u300d\uff08\u6587\u5b57\u6a21\u578b\u6536\u5230\u56fe\u7247\u65f6\uff0c\u670d\u52a1\u5546\u901a\u5e38\u56de 400 / 415 / 422 \u5e76\u63d0\u5230 image\uff09\u3002
@@ -321,7 +321,12 @@ export function extractAnnotations(json, out = [], seen = new Set()) {
 	collectOutput(json?.output);
 	if (json?.type === "response.output_text.annotation.added") push(json.annotation);
 	if (json?.type === "response.completed") collectOutput(json.response?.output);
-	if (Array.isArray(json?.content)) for (const block of json.content) collect(block?.citations);
+	if (Array.isArray(json?.content)) {
+		for (const block of json.content) {
+			collect(block?.citations);
+			if (block?.type === "web_search_tool_result") collect(block?.content);
+		}
+	}
 	if (json?.type === "content_block_delta" && json.delta?.type === "citations_delta") push(json.delta.citation);
 	collect(json?.citations);
 	return out;
