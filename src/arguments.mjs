@@ -41,6 +41,7 @@ export const ARGUMENTS = [
 		value: "",
 		desc: ["[画图] 用哪一家画图", "    ├ grok", "    ├ openai", "    ├ gemini", "    └ relay: 用上面中转的地址和密钥", "留空表示不画图。", "密钥用上面对应那一家的。", "对话模型需要支持工具调用。"],
 	},
+	{ name: "ImageEditURL", value: "", desc: ["[画图] 允许接收参考图的中转地址", "留空只自动识别官方接口。与绘图地址一致时，按 OpenAI JSON 格式发送参考图到 /images/edits。"] },
 	{ name: "ImageModel", value: "", desc: ["[画图] 模型名称", "留空用默认。用 relay 画图时必填。"] },
 	{ name: "ImageThinkingLevel", value: "", desc: ["[画图] 思考强度", "留空按内置自动策略（Nano Banana 默认 minimal）；支持模型对应档位或自定义值。"] },
 	{ name: "SystemPrompt", value: "", desc: ["[通用] 系统提示词", "留空用内置的。", "里面不要出现英文双引号。"] },

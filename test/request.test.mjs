@@ -568,9 +568,10 @@ test("改图：带照片提问但模型没要求改图，绘图服务商又不�
 	assert.ok(frames.some(f => f.event.endsWith("image_generator_call.completed")));
 });
 
-test("改图：OpenAI、Grok 官方绘图走 JSON 版 /images/edits，原图带在请求里，Siri 照样收到图片", async t => {
+test("改图：已授权的中转、OpenAI 和 Grok 官方绘图走 JSON 版 /images/edits，原图带在请求里，Siri 照样收到图片", async t => {
 	const photo = "data:image/jpeg;base64,QUJDRA==";
 	const cases = [
+		{ host: "https://img.example.com", args: { ImageProvider: "relay", RelayURL: "https://img.example.com", ImageEditURL: "https://img.example.com/v1", RelayKey: "k", ImageModel: "img" }, auth: "Bearer k", source: { images: [{ image_url: photo }] } },
 		{ host: "https://api.openai.com", args: { ImageProvider: "openai", OpenAIKey: "sk-o" }, auth: "Bearer sk-o", source: { images: [{ image_url: photo }], output_format: "jpeg" } },
 		{ host: "https://api.x.ai", args: { ImageProvider: "grok", GrokKey: "xai-g" }, auth: "Bearer xai-g", source: { image: { url: photo, type: "image_url" } } },
 	];

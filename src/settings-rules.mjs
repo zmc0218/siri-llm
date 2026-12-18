@@ -156,6 +156,7 @@ RULES.VisionPrompt = raw => {
 };
 // 接管项的开关，和联网搜索的开关
 for (const { arg } of FEATURES) RULES[arg] = toggle;
+RULES.ImageEditURL = RULES.RelayURL;
 RULES.WebSearch = toggle;
 // 每家服务商的密钥和模型名称
 for (const { arg, label } of Object.values(PROVIDERS)) {
