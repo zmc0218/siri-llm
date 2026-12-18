@@ -223,7 +223,11 @@ export async function generateImage(image, prompt, options = {}) {
 	images = null;
 	// 下载只能用生成剩下的时间，两段加起来不能超过总时限
 	const left = Math.max(1, secondsLeft(started, timeout));
-	const bytes = result.b64 ? base64ToBytes(result.b64) : await downloadImage(result.url, { timeout: left, policy });
+	return readImageResult(result, { timeout: left, policy });
+}
+
+export async function readImageResult(result, options) {
+	const bytes = result.b64 ? base64ToBytes(result.b64) : await downloadImage(result.url, options);
 	if (bytes.length === 0) throw new UpstreamError("上游返回的图片是空的。");
 	return bytes;
 }

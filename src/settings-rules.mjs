@@ -92,6 +92,8 @@ const toggle = raw => {
 };
 
 const RULES = {
+	ImageProtocol: raw => ["sync", "sub2api"].includes(raw) ? ok(raw) : fail("请选择支持的绘图协议。"),
+	ImageWait: raw => ["0", "10", "20", "40"].includes(raw) ? ok(raw) : fail("请选择有效的轮询时间。"),
 	Provider: raw => {
 		if (!raw.trim()) return ok("");
 		const name = resolveProviderName(raw);

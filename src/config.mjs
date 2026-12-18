@@ -168,7 +168,11 @@ function resolveCustomImage(args, id) {
  * @param {Record<string, string>} args 参数
  * @returns {ReturnType<typeof resolveImage>} null 表示没开画图
  */
-export const resolveImageConfig = args => resolveImage(args);
+export function resolveImageConfig(args) {
+	const image = resolveImage(args);
+	if (!image?.ok || args.ImageProtocol !== "sub2api" || !(image.provider === "relay" || parseProviderId(image.provider))) return image;
+	return { ...image, protocol: args.ImageProtocol, pollSeconds: ["0", "10", "20", "40"].includes(args.ImageWait) ? Number(args.ImageWait) : 20 };
+}
 
 /**
  * 内置服务商的地址、格式、模型和密钥。
@@ -231,7 +235,7 @@ export function resolveConfig(args) {
 	const base = Object.keys(mergedBody).length > 0 ? { ...resolved, body: mergedBody } : resolved;
 
 	const search = text("WebSearch") === "1" ? resolveServerTools(base) : null;
-	const image = resolveImage(args);
+	const image = resolveImageConfig(args);
 	const maxTokens = Number.parseInt(text("MaxTokens"), 10);
 	return {
 		...base,

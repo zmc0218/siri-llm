@@ -58,6 +58,7 @@ src/custom.mjs        Custom providers: setting names, interface formats and tem
 src/urls.mjs          Normalize provider URLs (auto /v1, Azure resource URL and api-version, Google URL detection)
 src/llm.mjs           Build requests, parse OpenAI (Chat / Responses), Claude, and Gemini native responses (including tool calls and URL citations), retry once when the peer closes the connection or upstream returns 503 (fetchWithRetry)
 src/image.mjs         Image tool, image API (Google URLs use Gemini native :generateContent, others use /images/generations), save images locally; generation and download share one time budget
+src/image-tasks.mjs   Optional async image generation (currently Sub2API): submit once, poll within the time limit, keep the latest 5 tasks per provider and URL, fetch results; never stores keys, prompts, or signed links
 src/balance.mjs       Balance lookup (with cache)
 src/siri.mjs          Parse Siri (Qwen protocol) requests and build response events (text, image, source cards)
 src/state.mjs         Request results and records, balance cache, local image persistence

@@ -55,6 +55,8 @@ export const ARGUMENTS = [
 		value: DEFAULT_ACCOUNT_TEXT,
 		desc: ["[设置页] 账号名处显示的文字", "可以用：{provider} 服务商、{model} 模型名、{balance} 余额。", "用「 · 」隔开成几段，哪一段的内容是空的，这一段就不显示。", "目前只有 DeepSeek 能查余额。"],
 	},
+	{ name: "ImageProtocol", value: "sync", options: ["sync", "sub2api"], desc: ["[画图] 中转绘图协议", "    ├ sync: 同步（默认）", "    └ sub2api: Sub2API 异步任务"] },
+	{ name: "ImageWait", value: "20", options: ["20", "0", "10", "40"], desc: ["[画图] 异步轮询秒数", "    ├ 20: 20 秒（默认）", "    ├ 0: 只提交，稍后手动取回", "    ├ 10: 10 秒", "    └ 40: 40 秒"] },
 	{ name: "EnableChat", value: "1", options: ON_OFF, desc: ["[接管] Siri 对话", "    ├ 1: 用你的模型回答（默认）", "    └ 0: 原样交给千问"] },
 	{ name: "EnableCompose", value: "1", options: ON_OFF, desc: ["[接管] 写作工具里的「撰写」", "    ├ 1: 用你的模型来写（默认）", "    └ 0: 原样交给千问"] },
 	{ name: "EnableVision", value: "1", options: ON_OFF, desc: ["[接管] 视觉智能（相机识图）", "    ├ 1: 用你的模型识图（默认），模型必须能识图", "    └ 0: 原样交给千问"] },

@@ -58,6 +58,7 @@ src/custom.mjs       自定义服务商：设置项的名字、接口格式和�
 src/urls.mjs         服务商地址的整理（自动补 /v1、Azure 的资源地址和 api-version、认 Google 的地址）
 src/llm.mjs          构造请求、解析 OpenAI（对话、Responses）/ Claude / Gemini 原生四种格式的返回（含工具调用和网址引用）、请求被对方断开、上游回 503 时重发一次（fetchWithRetry）
 src/image.mjs        画图工具、画图接口（Google 地址走 Gemini 原生 :generateContent，其余是 /images/generations）、把图片存到本地；生成加下载共用一份时间额度
+src/image-tasks.mjs  可选的异步绘图（目前是 Sub2API）：提交一次、限时轮询、按服务商和地址保存最近 5 条任务、取回结果；不保存密钥、提示词和签名链接
 src/balance.mjs      余额查询（带缓存）
 src/siri.mjs         Siri（千问协议）的请求解析与响应事件生成（文字、画图、来源卡片）
 src/state.mjs        请求结果和请求记录、余额缓存、本地图片的持久化

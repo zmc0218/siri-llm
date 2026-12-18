@@ -195,6 +195,15 @@ Only enabled when `ImageProvider` is set. Flow:
 - For DeepSeek, built-in Gemini (native Google Search), or Gemini through a Claude-format relay, a single request cannot carry both search and drawing tools; when [Web Search](#web-search) is enabled, the model automatically decides on the first turn whether to draw/edit directly or switch to server-side web search. Built-in ChatGPT / Grok (Responses format) and Claude models can carry both in the same request.
 - Up to 5 recent images are kept locally (about 18 MB total), and each image must be under 9 MB.
 - Image generation is slower than chat; set `Timeout` to 60 seconds or more. Chat and image generation share this time budget; generation plus download must fit within it.
+**Async image generation (optional)**
+
+Under "Model → Image" in the settings panel, pick a relay or custom provider. The default is synchronous. Once you have confirmed the gateway has [Sub2API async tasks](https://github.com/Wei-Shaw/sub2api/blob/main/docs/ASYNC_IMAGE_TASKS.md) turned on, choose "Async · Sub2API" and save. The protocol setting is shared by the relay and custom providers. You can tap "Generate a test image" first; it really submits one image job.
+
+- Auto polling can be 10, 20 (default), or 40 seconds, or "Submit only". It polls about every 2 seconds and still stays within this request's overall time limit. "Submit only" suits devices where Siri waits only briefly.
+- After a successful submit, the task ID is saved first. Later, say "查看刚才的图片" (show the image from just now) to Siri to fetch the latest task for the current service, or reopen the panel and fetch a specific task by time under "Model → Image". Fetching never regenerates the image. Download links returned by the server may expire even while the task is still valid.
+- Up to 5 task records are kept on the device and ignored after 24 hours. Only tasks matching the current provider, API root URL, and protocol are shown. Task records do not store keys, prompts, images, or signed links. After changing the key, earlier tasks may no longer be fetchable.
+- A submit that never returned a task ID cannot be recovered. It is not retried automatically and does not fall back to the synchronous API, to avoid being billed twice. The async protocol does not change reference-photo permissions.
+
 - To let Surge intercept image requests, the module adds `yabuli-sh-prod.oss-cn-shanghai.aliyuncs.com` to MITM hostnames. Real Qwen image paths are different and are not intercepted.
 
 ### Video

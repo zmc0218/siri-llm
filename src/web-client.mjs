@@ -693,9 +693,21 @@ export function client(boot) {
 				));
 			}
 			if (item.id !== chat.id) rows.push(secretRow("密钥", item), clearKeyRow(item, "image"));
+			if (item.relay || item.custom) {
+				rows.push(selectRow({ title: "绘图协议", name: "ImageProtocol", options: [{ value: "sync", label: "同步" }, { value: "sub2api", label: "异步 · Sub2API" }], after: renderPage }));
+				if (val("ImageProtocol") === "sub2api") {
+					rows.push(selectRow({ title: "自动轮询", name: "ImageWait", options: ["0", "10", "20", "40"].map(value => ({ value, label: value === "0" ? "仅提交" : value + " 秒" })), after: renderPage }));
+					rows.push(h("p", { class: "hint" }, "提交后可说「查看刚才的图片」。仅保留最近 5 个任务，最长 24 小时。"));
+					for (const task of view.imageTasks ?? []) {
+						const state = { completed: "已完成", processing: "已提交", failed: "已失败" }[task.status];
+						rows.push(row(grow(new Date(task.created).toLocaleString() + SEP + state), task.status === "failed" ? null : linkButton("取回", () => runDraw(task.id))));
+					}
+				}
+			}
 			rows.push(areaRow({ value: ui.drawText, placeholder: "画什么，不填就画一只小企鹅", rows: 2, oninput: event => (ui.drawText = event.target.value) }));
-			rows.push(actionRow(button({ text: "画一张试试", primary: true, busy: ui.drawBusy, onclick: runDraw })));
+			rows.push(actionRow(button({ text: "画一张试试", primary: true, busy: ui.drawBusy, onclick: () => runDraw() })));
 			if (ui.drawBusy) rows.push(wait("正在等待画图，最多 55 秒。"));
+			else if (ui.drawResult?.pending) rows.push(h("p", { class: "hint" }, ui.drawResult.message));
 			else if (ui.drawResult) {
 				const result = ui.drawResult;
 				const meta = [result.ok ? "成功" : "失败", result.ms === undefined ? "" : seconds(result.ms), result.label ? result.label + SEP + result.model : "", result.ok ? result.width + "×" + result.height + SEP + Math.round(result.size / 1024) + " KB" : ""].filter(Boolean).join(SEP);
@@ -1114,11 +1126,13 @@ export function client(boot) {
 		reloadStatus();
 	}
 
-	async function runDraw() {
+	async function runDraw(taskId) {
+		if (ui.drawBusy) return;
 		ui.drawBusy = true;
 		ui.drawResult = null;
 		renderOne("image");
-		ui.drawResult = await api("draw", { values: draftWithImageThinking(), prompt: ui.drawText });
+		ui.drawResult = await api("draw", { values: draftWithImageThinking(), prompt: ui.drawText, taskId });
+		if (ui.drawResult.tasks) view.imageTasks = ui.drawResult.tasks;
 		ui.drawBusy = false;
 		renderOne("image");
 	}
